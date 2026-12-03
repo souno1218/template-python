@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-GUARD = Path(__file__).resolve().parents[2] / "tools" / "quality" / "guard.py"
+GUARD = Path(__file__).resolve().parents[1] / "guard.py"
 NOQA = "# no" + "qa"
 SKIP = "@pytest.mark." + "skip"
 
@@ -20,9 +20,8 @@ PYPROJECT = """\
 select = ["E", "F"]
 ignore = ["E501"]
 
-[tool.quality]
-diff_cover_fail_under = 90
-compare_branch = "main"
+[tool.coverage.report]
+fail_under = 90
 """
 
 
@@ -97,6 +96,26 @@ def test_pytest_skip_with_reason_keyword_passes(repo: Path) -> None:
     assert check_staged(repo).returncode == 0
 
 
+def test_multiline_skip_with_reason_passes(repo: Path) -> None:
+    source = f'import pytest\n\npytestmark = {SKIP[1:]}if(\n    True, reason="外部サービス"\n)\n'
+    write(repo, "tests/test_b.py", source)
+    assert check_staged(repo).returncode == 0
+
+
+def test_vendored_tool_is_not_checked_for_suppressions(repo: Path) -> None:
+    (repo / "tools" / "okf").mkdir(parents=True)
+    write(repo, "tools/okf/validate.py", f"import os  {NOQA}: F401 (外部の書き方)\n")
+    assert check_staged(repo).returncode == 0
+
+
+def test_modifying_vendored_tool_needs_ack(repo: Path) -> None:
+    (repo / "tools" / "okf").mkdir(parents=True)
+    write(repo, "tools/okf/validate.py", "x = 1\n")
+    commit(repo, "okf")
+    write(repo, "tools/okf/validate.py", "x = 2\n")
+    assert check_staged(repo).returncode == 1
+
+
 def test_java_suppression_without_reason_is_blocked(repo: Path) -> None:
     write(repo, "A.java", '@SuppressWarnings("unchecked")\nclass A {}\n')
     assert check_staged(repo).returncode == 1
@@ -153,6 +172,23 @@ def test_adding_protected_file_passes(repo: Path) -> None:
     assert check_staged(repo).returncode == 0
 
 
+def test_removing_quality_plugin_from_gradle_needs_ack(repo: Path) -> None:
+    write(repo, "build.gradle.kts", 'plugins {\n    id("quality-conventions")\n}\n')
+    commit(repo, "gradle")
+    write(repo, "build.gradle.kts", "plugins {\n}\n")
+    result = check_staged(repo)
+    assert result.returncode == 1
+    assert "quality-conventions" in result.stderr
+
+
+def test_modifying_gradle_quality_conventions_needs_ack(repo: Path) -> None:
+    (repo / "buildSrc").mkdir()
+    write(repo, "buildSrc/quality.gradle.kts", "// 検査\n")
+    commit(repo, "buildSrc")
+    write(repo, "buildSrc/quality.gradle.kts", "// 検査を弱める\n")
+    assert check_staged(repo).returncode == 1
+
+
 def run_range(repo: Path, spec: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, str(GUARD), "--range", spec],
@@ -161,6 +197,18 @@ def run_range(repo: Path, spec: str) -> subprocess.CompletedProcess[str]:
         text=True,
         check=False,
     )
+
+
+@pytest.mark.parametrize("object_format", ["sha1", "sha256"])
+def test_range_includes_root_commit(tmp_path: Path, object_format: str) -> None:
+    git(tmp_path, "init", "-q", f"--object-format={object_format}", "-b", "main")
+    git(tmp_path, "config", "user.name", "test")
+    git(tmp_path, "config", "user.email", "test@example.com")
+    write(tmp_path, "a.py", f"import os  {NOQA}: F401\n")
+    commit(tmp_path, "最初の commit")
+    result = run_range(tmp_path, "HEAD")
+    assert result.returncode == 1
+    assert "理由のない抑制" in result.stderr
 
 
 def test_range_checks_each_commit_with_its_message(repo: Path) -> None:

@@ -12,3 +12,6 @@ coverage.xml
 .coverage
 .coverage.*
 htmlcov/
+# tools/quality/review_prompt.py の出力
+/review.md
+/review-*.md

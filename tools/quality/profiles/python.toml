@@ -1,0 +1,31 @@
+# Python のプロジェクト (uv・ruff・ty・pytest)。
+name = "python"
+detect = ["pyproject.toml"]
+extensions = [".py"]
+review = "docs/rules/review/python.md"
+
+[[checks]]
+name = "ruff-check"
+stage = "commit"
+run = ["uv run ruff check ."]
+fix = ["uv run ruff check --fix ."]
+
+[[checks]]
+name = "ruff-format"
+stage = "commit"
+run = ["uv run ruff format --check ."]
+fix = ["uv run ruff format ."]
+
+[[checks]]
+name = "ty"
+stage = "commit"
+run = ["uv run ty check"]
+
+[[checks]]
+name = "test-and-diff-coverage"
+stage = "push"
+# pytest が coverage.xml を書く (pyproject.toml の addopts)
+run = [
+    "uv run pytest -q",
+    "uv run --no-project --with diff-cover==11.0.5 python tools/quality/diff_coverage.py --report coverage.xml",
+]
