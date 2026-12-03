@@ -1,0 +1,14 @@
+# 検査の設定。言語に依存しない値だけを書く (言語ごとの検査は profiles/*.toml)。
+# tools/quality/ の下にあるので、変えるには commit message に Quality-Ack が要る。
+
+# 変更した行を決めるときに比べる branch
+compare_branch = "origin/main"
+
+# 変更した行のカバレッジの下限 (%)
+diff_cover_fail_under = 90
+
+# review_prompt.py がレビュー依頼文に含める文書 (あるものだけ含める)
+context_docs = [
+    ".okf/references/glossary.md",
+    ".okf/architecture/module-map.md",
+]

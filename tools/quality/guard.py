@@ -5,9 +5,10 @@
 1. 理由のない抑制コメントの追加。抑制するときは、同じ行に ` -- 理由` を書く
    (例: `import foo  # noqa: F401 -- 再エクスポートのため`)。pytest の skip / xfail は
    `reason=` を書いてもよい。これは Quality-Ack では通さない。
-2. 検査の設定の変更 (pyproject.toml の ruff・ty・pytest・coverage・quality の表、
-   pre-commit・CI・jscpd の設定、このディレクトリのツール)。厳しくする方向の変更
-   (ルールを足す、無視を外す、基準を上げる) は通す。
+2. 検査の設定の変更 (pyproject.toml の ruff・ty・pytest・coverage の表、
+   pre-commit・CI・jscpd の設定、このディレクトリのツールと設定、Java の buildSrc と
+   config/ の検査の設定、build.gradle から検査の plugin を外す変更)。pyproject.toml で
+   厳しくする方向の変更 (ルールを足す、無視を外す、基準を上げる) は通す。
 3. テストの削除 (テストのファイルを消す、テストの関数を減らす)。
 
 2 と 3 は、人間が確認したうえで commit message に `Quality-Ack: <理由>` の行を書けば通る。
@@ -63,12 +64,20 @@ PROTECTED_PATHS = (
     ".gitlab-ci.yml",
     ".github/workflows/*",
     "tools/quality/*",
+    "tools/okf/*",
+    "buildSrc/*",
     "config/checkstyle/*",
     "config/pmd/*",
 )
 
+# この行を消すと検査が外れる、というファイルと行の印
+PROTECTED_LINES: dict[str, str] = {
+    "build.gradle.kts": "quality-conventions",
+    "build.gradle": "quality-conventions",
+}
+
 # pyproject.toml の中で見張る表
-PROTECTED_TABLES = ("tool.ruff", "tool.ty", "tool.pytest", "tool.coverage", "tool.quality")
+PROTECTED_TABLES = ("tool.ruff", "tool.ty", "tool.pytest", "tool.coverage")
 
 # 値を足すと厳しくなる配列のキーと、値を外すと厳しくなる配列のキー。キーの最後の要素で判定する
 STRICTER_WHEN_ADDED = {"select", "extend-select", "addopts", "include"}
@@ -86,12 +95,14 @@ STRICTER_WHEN_LOWER = {
     "max-bool-expr",
     "line-length",
 }
-STRICTER_WHEN_HIGHER = {"fail_under", "diff_cover_fail_under"}
+STRICTER_WHEN_HIGHER = {"fail_under"}
 
 SELF_PATH = "tools/quality/guard.py"
-
-# git の空の tree。親の無い commit と比べるときに使う
-EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+# 外から取り込んだツール。抑制コメントの書き方が違うので検査しない (変更には Quality-Ack が要る)
+VENDORED_PATHS = ("tools/okf/*",)
+# 抑制の行に理由が無いとき、続く何行までを見るか (複数行に分けた呼び出しのため)
+REASON_LOOKAHEAD = 3
+CONFIG = Path(__file__).resolve().parent / "config.toml"
 
 
 @dataclass
@@ -112,7 +123,7 @@ class Revision:
     def diff_args(self) -> list[str]:
         if self.new is None:
             return ["--cached"]
-        return [self.old or EMPTY_TREE, self.new]
+        return [self.old or empty_tree(), self.new]
 
 
 def git(*args: str) -> str:
@@ -123,6 +134,17 @@ def git(*args: str) -> str:
         text=True,
         encoding="utf-8",
     ).stdout
+
+
+def empty_tree() -> str:
+    """空の tree のハッシュ。親の無い commit と比べるときに使う (SHA-1 と SHA-256 で違う)。"""
+    return subprocess.run(
+        ["git", "hash-object", "-t", "tree", "--stdin"],
+        input="",
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
 
 
 def git_ok(*args: str) -> bool:
@@ -173,19 +195,33 @@ def patch_lines(rev: Revision) -> dict[str, tuple[list[str], list[str]]]:
     return result
 
 
+def has_reason(added: list[str], index: int, start: int) -> bool:
+    """抑制の印より後ろか、続く数行 (複数行に分けた呼び出し) に理由があるか。"""
+    if REASON_RE.search(added[index][start:]):
+        return True
+    following = added[index + 1 : index + 1 + REASON_LOOKAHEAD]
+    return added[index].rstrip().endswith("(") and any("reason=" in line for line in following)
+
+
 def check_suppressions(path: str, added: list[str], findings: Findings) -> None:
     patterns = SUPPRESSIONS.get(Path(path).suffix, [])
-    if path == SELF_PATH or not patterns:
+    if path == SELF_PATH or matches(path, VENDORED_PATHS) or not patterns:
         return
-    for line in added:
+    for index, line in enumerate(added):
         for pattern in patterns:
             hit = pattern.search(line)
-            if hit and not REASON_RE.search(line[hit.start() :]):
+            if hit and not has_reason(added, index, hit.start()):
                 findings.blocking.append(
                     f"{path}: 理由のない抑制を足している。"
                     f"同じ行に ` -- 理由` を書く: {line.strip()}"
                 )
                 break
+
+
+def check_protected_lines(path: str, removed: list[str], findings: Findings) -> None:
+    marker = PROTECTED_LINES.get(path)
+    if marker and any(marker in line for line in removed):
+        findings.needs_ack.append(f"{path}: 検査の設定 ({marker}) を外している")
 
 
 def check_tests(path: str, lines: tuple[list[str], list[str]], findings: Findings) -> None:
@@ -251,6 +287,7 @@ def inspect(rev: Revision) -> Findings:
     findings = Findings()
     for path, lines in patch_lines(rev).items():
         check_suppressions(path, lines[0], findings)
+        check_protected_lines(path, lines[1], findings)
         check_tests(path, lines, findings)
     for status, path in changed_files(rev):
         if status == "D" and matches(path, TEST_PATHS):
@@ -301,8 +338,8 @@ def run_range(spec: str) -> bool:
 
 
 def compare_branch() -> str:
-    data = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
-    return str(data.get("tool", {}).get("quality", {}).get("compare_branch", "origin/main"))
+    data = tomllib.loads(CONFIG.read_text(encoding="utf-8"))
+    return str(data.get("compare_branch", "origin/main"))
 
 
 def main(argv: list[str] | None = None) -> int:

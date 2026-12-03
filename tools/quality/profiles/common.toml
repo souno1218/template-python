@@ -1,0 +1,31 @@
+# どの言語のプロジェクトでも回す検査。detect が空なので常に有効。
+name = "common"
+detect = []
+review = "docs/rules/review/common.md"
+
+[[checks]]
+name = "duplication"
+stage = "commit"
+# 重複の検出。Node が無いときは飛ばして警告する
+run = ["npx --yes jscpd@5.4.3"]
+requires = "npx"
+when_exists = "src"
+
+[[checks]]
+name = "instructions"
+stage = "commit"
+# AI ツール向けの指示ファイルが、レビュー観点の本文と食い違っていないか
+run = ["uv run --no-project python tools/quality/sync_instructions.py --check"]
+fix = ["uv run --no-project python tools/quality/sync_instructions.py"]
+
+[[checks]]
+name = "okf"
+stage = "commit"
+run = ["uv run --no-project --with pyyaml python tools/okf/validate.py .okf --strict"]
+when_exists = ".okf"
+
+[[checks]]
+name = "guard"
+stage = "push"
+# push する commit すべてについて、検査を弱める変更が無いか
+run = ["uv run --no-project python tools/quality/guard.py --pre-push"]

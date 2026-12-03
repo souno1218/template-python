@@ -12,14 +12,7 @@ jobs:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v5
       - run: uv sync
-      - run: uv run ruff check .
-      - run: uv run ruff format --check .
-      - run: uv run ty check
-      - run: npx --yes jscpd@5.4.3
-      - run: uv run python tools/quality/diff_coverage.py
-      - run: uv run python tools/okf/validate.py .okf --strict
-      - name: 検査を弱める変更の検出
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        run: uv run python tools/quality/guard.py --range "origin/$BASE_REF..HEAD"
+      # 検査はすべて tools/quality/check.py が回す (pre-commit・pre-push と同じもの)
+      - run: uv run --no-project python tools/quality/check.py
+      # 検査の道具そのもののテスト
+      - run: uv run --no-project --with pytest --with pyyaml pytest -q -o addopts="" tools/quality/tests

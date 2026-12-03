@@ -70,9 +70,3 @@ addopts = ["--cov", "--cov-report=xml", "--cov-report=term-missing:skip-covered"
 [tool.coverage.run]
 branch = true
 source = ["src"]
-
-[tool.quality]
-# 変更した行のカバレッジの下限 (%)。tools/quality/diff_coverage.py が使う
-diff_cover_fail_under = 90
-# 変更した行を決めるときに比べる branch
-compare_branch = "origin/main"

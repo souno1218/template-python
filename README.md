@@ -24,7 +24,7 @@ uv sync
 uv run pre-commit install   # commit・commit message・push の 3 つのフックが入る
 ```
 
-重複の検出（jscpd）は Node で動く。Node が無ければ pre-commit が自動で取りに行くので、ネットワークの制限で取れない環境では Node を入れておく。
+重複の検出（jscpd）は Node で動く。Node が無いときは、検査を飛ばして警告する。
 
 ## 実行
 
@@ -35,23 +35,23 @@ uv run pre-commit install   # commit・commit message・push の 3 つのフッ�
 ## 開発
 
 ```bash
-uv run ruff check .        # lint
-uv run ruff format .       # 整形
-uv run ty check            # 型チェック
-uv run pytest              # テスト
+uv run --no-project python tools/quality/check.py              # 検査 (push まで)
+uv run --no-project python tools/quality/check.py --fix        # 整形などを直してから検査する
+uv run --no-project python tools/quality/check.py --list       # 有効な検査の一覧
+uv run --no-project python tools/quality/review_prompt.py      # チャット型の AI に渡すレビュー依頼文 (review.md)
 ```
 
-フックで動く検査は次のとおり。
+フックで動く検査は次のとおり。中身はすべて `tools/quality/` にあり、Python の検査は `tools/quality/profiles/python.toml` にある。
 
 | いつ | 検査 |
 |---|---|
-| commit | ruff（lint と整形）、ty、jscpd（重複）、OKF の検証 |
-| commit message を書いたあと | 理由のない抑制コメント、検査の設定を弱める変更、テストの削除（`tools/quality/guard.py`） |
-| push | テストと、変更した行のカバレッジ（`tools/quality/diff_coverage.py`）、push する commit すべての guard |
+| commit | `check.py --stage commit`（ruff・ty、重複、AI 向け指示ファイルの食い違い、OKF の検証） |
+| commit message を書いたあと | `guard.py`（理由のない抑制コメント、検査の設定を弱める変更、テストの削除） |
+| push | `check.py --only-stage push`（テスト、変更した行のカバレッジ、push する commit すべての guard） |
 
-- 変更した行のカバレッジの基準と、比べる branch は `pyproject.toml` の `[tool.quality]` にある。
 - 抑制コメントには理由を書く（例: `import foo  # noqa: F401 -- 再エクスポートのため`）。
 - 検査を弱める変更が本当に必要なときは、確認したうえで commit message に `Quality-Ack: <理由>` の行を書く。
+- 変更した行のカバレッジの基準と、比べる branch は `tools/quality/config.toml` にある。
 
 ```bash
 # コミット時に ruff が自動修正したら（Failed になり、ファイルが書き換わる）、
@@ -65,7 +65,7 @@ git commit
 git status
 ```
 
-CI は GitHub Actions（`.github/workflows/ci.yml`）と GitLab CI（`.gitlab-ci.yml`）の両方を用意している。使わないほうは消してよい。
+CI は GitHub Actions（`.github/workflows/ci.yml`）と GitLab CI（`.gitlab-ci.yml`）の両方を用意している。使わないほうは消してよい。GitLab の Runner が使えないあいだは `.gitlab-ci.yml` を置かない。
 
 ## ドキュメント
 

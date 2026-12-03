@@ -1,0 +1,20 @@
+# Java のプロジェクト (Gradle)。検査の中身は buildSrc の quality-conventions にある。
+name = "java"
+detect = ["build.gradle.kts", "build.gradle"]
+extensions = [".java"]
+review = "docs/rules/review/java.md"
+
+[[checks]]
+name = "gradle-lint"
+stage = "commit"
+# 整形 (Spotless)、命名と構造 (Checkstyle)、冗長さ (PMD)、バグと null 安全 (Error Prone・NullAway)
+run = ["./gradlew --quiet spotlessCheck checkstyleMain checkstyleTest pmdMain pmdTest compileTestJava"]
+fix = ["./gradlew --quiet spotlessApply"]
+
+[[checks]]
+name = "test-and-diff-coverage"
+stage = "push"
+run = [
+    "./gradlew --quiet test jacocoTestReport",
+    "uv run --no-project --with diff-cover==11.0.5 python tools/quality/diff_coverage.py --report build/reports/jacoco/test/jacocoTestReport.xml",
+]
