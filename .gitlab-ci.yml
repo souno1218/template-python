@@ -1,14 +1,26 @@
 # GitLab 用の CI。処理は .github/workflows/ci.yml と同じ。
 # 社内の GitLab では動作を確認していない。Runner で使えるイメージと、
 # プロキシ（pip と uv が PyPI に出られるか、社内の CA 証明書が要るか）に合わせて直すこと。
+# Runner が使えないあいだは、このファイルを置かない（pre-commit と pre-push が最後の砦になる）。
 check:
   image: python:3.12
+  variables:
+    # 変更した行のカバレッジと guard が、main との差分を見るため
+    GIT_DEPTH: "0"
   before_script:
     - pip install uv
     - uv sync
+    - git fetch origin main
   script:
     - uv run ruff check .
     - uv run ruff format --check .
     - uv run ty check
-    - uv run pytest
+    - uv run python tools/quality/diff_coverage.py
     - uv run python tools/okf/validate.py .okf --strict
+    - |
+      if [ -n "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" ]; then
+        git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+        uv run python tools/quality/guard.py --range "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME..HEAD"
+      fi
+    # 重複の検出 (jscpd) は Node が要る。Node の入ったイメージを使えるなら
+    # `npx --yes jscpd@5.4.3` を足す

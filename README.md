@@ -21,8 +21,10 @@
 
 ```bash
 uv sync
-uv run pre-commit install
+uv run pre-commit install   # commit・commit message・push の 3 つのフックが入る
 ```
+
+重複の検出（jscpd）は Node で動く。Node が無ければ pre-commit が自動で取りに行くので、ネットワークの制限で取れない環境では Node を入れておく。
 
 ## 実行
 
@@ -39,7 +41,17 @@ uv run ty check            # 型チェック
 uv run pytest              # テスト
 ```
 
-コミットすると、pre-commit が ruff・ty・OKF の検証を実行する。
+フックで動く検査は次のとおり。
+
+| いつ | 検査 |
+|---|---|
+| commit | ruff（lint と整形）、ty、jscpd（重複）、OKF の検証 |
+| commit message を書いたあと | 理由のない抑制コメント、検査の設定を弱める変更、テストの削除（`tools/quality/guard.py`） |
+| push | テストと、変更した行のカバレッジ（`tools/quality/diff_coverage.py`）、push する commit すべての guard |
+
+- 変更した行のカバレッジの基準と、比べる branch は `pyproject.toml` の `[tool.quality]` にある。
+- 抑制コメントには理由を書く（例: `import foo  # noqa: F401 -- 再エクスポートのため`）。
+- 検査を弱める変更が本当に必要なときは、確認したうえで commit message に `Quality-Ack: <理由>` の行を書く。
 
 ```bash
 # コミット時に ruff が自動修正したら（Failed になり、ファイルが書き換わる）、

@@ -1,6 +1,11 @@
+# `uv run pre-commit install` で、commit・commit message・push の 3 つのフックがまとめて入る。
+# 会社の GitLab では CI が動かないので、ここが最後の砦になる。`--no-verify` で飛ばさないこと。
+default_install_hook_types: [pre-commit, commit-msg, pre-push]
+default_stages: [pre-commit]
 repos:
   - repo: local
     hooks:
+      # --- commit のたびに (速い検査) ---
       - id: ruff-check
         name: ruff check
         entry: uv run ruff check --fix
@@ -17,9 +22,40 @@ repos:
         language: system
         pass_filenames: false
         types: [python]
+      - id: jscpd
+        name: jscpd (重複の検出)
+        entry: jscpd
+        language: node
+        additional_dependencies: ["jscpd@5.4.3"]
+        pass_filenames: false
+        types_or: [python, java]
       - id: okf-validate
         name: OKF bundle validation
         entry: uv run python tools/okf/validate.py .okf --strict
         language: system
         pass_filenames: false
         files: ^\.okf/
+
+      # --- commit message を書いたあと (検査を弱める変更の検出) ---
+      - id: quality-guard
+        name: 検査を弱める変更の検出
+        entry: uv run python tools/quality/guard.py --commit-msg
+        language: system
+        stages: [commit-msg]
+        always_run: true
+
+      # --- push の前 (遅い検査) ---
+      - id: quality-guard-push
+        name: 検査を弱める変更の検出 (push する commit すべて)
+        entry: uv run python tools/quality/guard.py --pre-push
+        language: system
+        stages: [pre-push]
+        pass_filenames: false
+        always_run: true
+      - id: diff-coverage
+        name: テストと、変更した行のカバレッジ
+        entry: uv run python tools/quality/diff_coverage.py
+        language: system
+        stages: [pre-push]
+        pass_filenames: false
+        always_run: true
