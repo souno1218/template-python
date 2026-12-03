@@ -7,10 +7,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # 変更した行のカバレッジと guard が、main との差分を見るため
+          fetch-depth: 0
       - uses: astral-sh/setup-uv@v5
       - run: uv sync
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run ty check
-      - run: uv run pytest
+      - run: npx --yes jscpd@5.4.3
+      - run: uv run python tools/quality/diff_coverage.py
       - run: uv run python tools/okf/validate.py .okf --strict
+      - name: 検査を弱める変更の検出
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: uv run python tools/quality/guard.py --range "origin/$BASE_REF..HEAD"
